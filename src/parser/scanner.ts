@@ -522,9 +522,21 @@ export const scan = (
                     isWhiteSpaceOnly = false;
                 }
                 index++;
-                // Do not consume the "!" of a following Markdown image as punctuation.
                 if (index >= limit) {
-                    break;
+                    // A punctuation run can span adjacent Str nodes, but not the
+                    // leading "!" of a following Markdown image.
+                    if (!isOrdered || index >= closeAfter) {
+                        break;
+                    }
+                    const offset = index + startOffset;
+                    while (childIndex < children.length && children[childIndex].range[1] <= offset) {
+                        childIndex++;
+                    }
+                    const next = children[childIndex];
+                    if (next?.type !== "Str" || next.range[0] !== offset) {
+                        break;
+                    }
+                    limit = Math.min(next.range[1] - startOffset, closeAfter);
                 }
                 code = text.charCodeAt(index);
                 flags = table[code];

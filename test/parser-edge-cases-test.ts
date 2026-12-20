@@ -338,6 +338,22 @@ describe("parser edge cases", () => {
     });
     describe("children of the paragraph", () => {
         const paragraph = parse("First `code.` is here. Second one.").children[0] as TxtParagraphNode;
+        it("keeps a punctuation run together across adjacent text nodes", () => {
+            for (const suffix of [" Next.", "![1] Next.\n\n[1]: #note", "[1] Next.\n\n[1]: #note"]) {
+                const input = parse("Hello?!?" + suffix).children[0] as TxtParagraphNode;
+                const [str, ...rest] = input.children;
+                const fragment = (start: number, end: number) => ({
+                    ...str,
+                    raw: str.raw.slice(start, end),
+                    value: str.raw.slice(start, end),
+                    range: [start, end],
+                    loc: { start: { line: 1, column: start }, end: { line: 1, column: end } }
+                });
+                const children = [fragment(0, 6), fragment(6, 7), fragment(7, str.raw.length), ...rest];
+                const result = splitAST({ ...input, children } as TxtParagraphNode);
+                assert.deepStrictEqual(result, splitAST(input));
+            }
+        });
         it("should stop at a gap between children", () => {
             const [str, , rest] = paragraph.children;
             const nodes = splitAST({ ...paragraph, children: [str, rest] } as TxtParagraphNode).children;
