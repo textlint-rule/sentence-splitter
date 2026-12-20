@@ -23,6 +23,50 @@ const structure = (nodes: Nodes) =>
             : [node.type, node.raw];
     });
 
+describe("numeric footnotes", () => {
+    it("keeps trailing markers in the preceding sentence, including their pair contexts", () => {
+        const nodes = split("A wiki[3] uses text.[4][5] It works,[6] too.");
+        assert.deepStrictEqual(raws(nodes), ["A wiki[3] uses text.[4][5]", " ", "It works,[6] too."]);
+        assert.deepStrictEqual(
+            sentencesOf(nodes)[0].contexts.map((context) => context.range),
+            [
+                [6, 8],
+                [20, 22],
+                [23, 25]
+            ]
+        );
+    });
+
+    it("keeps the Markdown reference node and its source position", () => {
+        const paragraph = parse("📝 文です。[4] 次です。\n\n[4]: #note").children[0] as TxtParagraphNode;
+        const nodes = splitAST(paragraph).children;
+        assert.deepStrictEqual(raws(nodes), ["📝 文です。[4]", " ", "次です。"]);
+        const first = sentencesOf(nodes)[0];
+        assert.strictEqual(first.children[2], paragraph.children[1]);
+        assert.strictEqual(first.children[2].type, "LinkReference");
+        assert.deepStrictEqual(first.range, [0, 10]);
+    });
+
+    it("does not take the leading ! of a Markdown image for punctuation before a footnote", () => {
+        for (const first of ["Hello?", "文。"]) {
+            const paragraph = parse(first + "![1] Next.\n\n[1]: #note").children[0] as TxtParagraphNode;
+            const nodes = splitAST(paragraph).children;
+            assert.deepStrictEqual(raws(nodes), [first, "![1] Next."]);
+            assert.strictEqual(sentencesOf(nodes)[1].children[0], paragraph.children[1]);
+        }
+    });
+
+    it("respects a list index after a footnote", () => {
+        assert.deepStrictEqual(raws(split("See this.[1] 1. First item")), ["See this.[1]", " ", "1. First item"]);
+    });
+
+    it("respects abbreviations, pairs and text following the marker", () => {
+        for (const text of ["Ask Dr.[2] Lane.", "Read (this.[1] too).", "See it.[1](file) now.", "See it.[2]nd."]) {
+            assert.deepStrictEqual(raws(split(text)), [text]);
+        }
+    });
+});
+
 // These expected values are the results of the previous parser implementation.
 describe("parser edge cases", () => {
     describe("large text", () => {
