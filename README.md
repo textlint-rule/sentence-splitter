@@ -255,6 +255,15 @@ Update snapshots(`output.json`):
 
     npm run updateSnapshot
 
+### Property-based tests
+
+`test/property-test.ts` generates random texts with [fast-check](https://fast-check.dev/), and checks the rules that the result follows for any text.
+For example, no character of the text is lost. A failure prints the smallest text that breaks the rule.
+
+Run more texts than usual:
+
+    NUM_RUNS=100000 pnpm test --timeout 0 --grep "properties"
+
 ### Adding snapshot testcase
 
 1. Create `test/fixtures/<test-case-name>/` directory

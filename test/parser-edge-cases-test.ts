@@ -1,6 +1,6 @@
 import * as assert from "node:assert";
 import { parse } from "@textlint/markdown-to-ast";
-import type { TxtParagraphNode } from "@textlint/ast-node-types";
+import type { TxtNode, TxtParagraphNode, TxtParentNode } from "@textlint/ast-node-types";
 import {
     SentenceSplitterSyntax,
     split,
@@ -22,6 +22,9 @@ const structure = (nodes: Nodes) =>
             ? [node.type, node.raw, node.children.map((child) => [child.type, child.raw])]
             : [node.type, node.raw];
     });
+
+const findParagraph = (node: TxtNode): TxtParagraphNode =>
+    node.type === "Paragraph" ? (node as TxtParagraphNode) : findParagraph((node as TxtParentNode).children[0]);
 
 describe("numeric footnotes", () => {
     it("keeps trailing markers in the preceding sentence, including their pair contexts", () => {
@@ -381,10 +384,27 @@ describe("parser edge cases", () => {
                 assert.deepStrictEqual(result, splitAST(input));
             }
         });
-        it("should stop at a gap between children", () => {
+        it("should continue after a gap between children", () => {
             const [str, , rest] = paragraph.children;
             const nodes = splitAST({ ...paragraph, children: [str, rest] } as TxtParagraphNode).children;
-            assert.deepStrictEqual(raws(nodes), ["First "]);
+            assert.deepStrictEqual(raws(nodes), ["First `code.` is here.", " ", "Second one."]);
+        });
+        it("should continue after the indent, or > of a block quote, before a node or after a hard line break", () => {
+            // The parser does not create a node for them
+            const cases: [string, string[]][] = [
+                ["- See\n  `code` first. Second.", ["See\n  `code` first.", " ", "Second."]],
+                ["First.  \n  Second. Third.", ["First.", "  \n", "Second.", " ", "Third."]],
+                ["First\\\n  second. Third.", ["First\\\n  second.", " ", "Third."]],
+                ["- 一つ目。  \n  二つ目。三つ目。", ["一つ目。", "  \n", "二つ目。", "三つ目。"]],
+                ["> First.  \n> Second. Third.", ["First.", "  \n", "Second.", " ", "Third."]]
+            ];
+            for (const [text, expected] of cases) {
+                assert.deepStrictEqual(raws(splitAST(findParagraph(parse(text))).children), expected);
+            }
+        });
+        it("should not include the spaces of a hard line break into the preceding white space", () => {
+            const input = parse("一つ目。\u3000  \n二つ目。").children[0] as TxtParagraphNode;
+            assert.deepStrictEqual(raws(splitAST(input).children), ["一つ目。", "\u3000", "  \n", "二つ目。"]);
         });
         it("should return no node if the first child is before the paragraph", () => {
             const nodes = splitAST({ ...paragraph, range: [5, 39] } as TxtParagraphNode).children;
