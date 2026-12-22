@@ -60,6 +60,33 @@ describe("numeric footnotes", () => {
         assert.deepStrictEqual(raws(split("See this.[1] 1. First item")), ["See this.[1]", " ", "1. First item"]);
     });
 
+    it("keeps footnote nodes in the preceding sentence", () => {
+        const cases: [string, string[]][] = [
+            ["A guide.[^1] It works.", ["A guide.[^1]", " ", "It works."]],
+            ["A guide.[^1][^1] It works.", ["A guide.[^1][^1]", " ", "It works."]],
+            ["A guide[^1]. It works.", ["A guide[^1].", " ", "It works."]],
+            ["文です。[^1]次です。", ["文です。[^1]", "次です。"]],
+            ["Inline.^[a note. here] Next.", ["Inline.^[a note. here]", " ", "Next."]],
+            ["In the U.S.A.[^1] My name.", ["In the U.S.A.[^1]", " ", "My name."]],
+            ["Smith et al.[^1] showed it.", ["Smith et al.[^1] showed it."]],
+            ["Read (this.[^1] too).", ["Read (this.[^1] too)."]]
+        ];
+        for (const [text, expected] of cases) {
+            const paragraph = parse(text + "\n\n[^1]: note").children[0] as TxtParagraphNode;
+            assert.deepStrictEqual(raws(splitAST(paragraph).children), expected);
+        }
+    });
+
+    it("supports the lowercase type name of a footnote reference", () => {
+        const paragraph = parse("First.\n\nA guide.[^1] It works.\n\n[^1]: note").children[1] as TxtParagraphNode;
+        const children = paragraph.children.map((node) =>
+            node.type === "Str" ? node : { ...node, type: "footnoteReference" }
+        );
+        const nodes = splitAST({ ...paragraph, children } as TxtParagraphNode).children;
+        assert.deepStrictEqual(raws(nodes), ["A guide.[^1]", " ", "It works."]);
+        assert.strictEqual(sentencesOf(nodes)[0].children[2], children[1]);
+    });
+
     it("respects abbreviations, pairs and text following the marker", () => {
         for (const text of ["Ask Dr.[2] Lane.", "Read (this.[1] too).", "See it.[1](file) now.", "See it.[2]nd."]) {
             assert.deepStrictEqual(raws(split(text)), [text]);

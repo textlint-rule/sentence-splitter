@@ -98,6 +98,9 @@ let textLength = 0;
 let table: Uint8Array = new Uint8Array(0);
 let language: Language;
 let abbreviationIndex: AbbreviationIndex | undefined;
+let nodes: readonly TxtNode[] | undefined;
+let nodesOffset = 0;
+let nodeCursor = 0;
 
 /**
  * Pair mark.
@@ -177,10 +180,41 @@ const findPrevWordStart = (index: number): number => {
     return i + 1;
 };
 
+const isDigit = (code: number): boolean => code >= 0x30 && code <= 0x39;
+
+// The parser resolved these nodes as footnotes. The name is PascalCase in markdown-to-ast v15, and lowercase in v16.
+const isFootnoteNode = (node: TxtNode): boolean => {
+    const type: string = node.type;
+    return type === "footnoteReference" || type === "FootnoteReference" || type === "footnote" || type === "Footnote";
+};
+const footnoteNodesEnd = (start: number): number => {
+    if (nodes === undefined) {
+        return start;
+    }
+    // Calls are nearly in order. The cursor moves back only for a word before the current position.
+    while (nodeCursor > 0 && nodes[nodeCursor - 1].range[1] > start + nodesOffset) {
+        nodeCursor--;
+    }
+    while (nodeCursor < nodes.length && nodes[nodeCursor].range[1] <= start + nodesOffset) {
+        nodeCursor++;
+    }
+    let end = start;
+    for (let i = nodeCursor; i < nodes.length; i++) {
+        const node = nodes[i];
+        if (node.range[0] !== end + nodesOffset || !isFootnoteNode(node)) {
+            break;
+        }
+        end = node.range[1] - nodesOffset;
+    }
+    return end;
+};
 // Numeric references immediately after a separator belong to the preceding sentence.
-// A sticky match excludes ordinary links like "[1](url)" and text like "[2]nd".
-const footnote = /(?:\[\d+\])+(?=\s|$)/y;
+// A white space or the end of the text should follow them. It excludes links like "[1](url)" and text like "[2]nd".
 const footnoteEnd = (start: number): number => {
+    const nodesEnd = footnoteNodesEnd(start);
+    if (nodesEnd > start) {
+        return nodesEnd;
+    }
     if (
         text.charCodeAt(start) !== CODE_OPEN_BRACKET ||
         (table[CODE_OPEN_BRACKET] & SEPARATOR) !== 0 ||
@@ -188,8 +222,18 @@ const footnoteEnd = (start: number): number => {
     ) {
         return start;
     }
-    footnote.lastIndex = start;
-    return footnote.test(text) ? footnote.lastIndex : start;
+    let i = start;
+    while (text.charCodeAt(i) === CODE_OPEN_BRACKET) {
+        const digitStart = ++i;
+        while (isDigit(text.charCodeAt(i))) {
+            i++;
+        }
+        if (i === digitStart || text.charCodeAt(i) !== CODE_CLOSE_BRACKET) {
+            return start;
+        }
+        i++;
+    }
+    return i >= textLength || (table[text.charCodeAt(i)] & WHITE_SPACE) !== 0 ? i : start;
 };
 
 const isPeriodBoundary = (index: number) =>
@@ -203,7 +247,7 @@ const wordEndBeforeFootnotes = (start: number, end: number) => {
         if (
             text.charCodeAt(i) === CODE_OPEN_BRACKET &&
             (table[text.charCodeAt(i - 1)] & SEPARATOR) !== 0 &&
-            footnoteEnd(i) === end
+            footnoteEnd(i) >= end
         ) {
             return i;
         }
@@ -271,8 +315,7 @@ const isNumberPeriodWord = (start: number, end: number): boolean => {
         return false;
     }
     for (let i = start; i < end - 1; i++) {
-        const code = text.charCodeAt(i);
-        if (code < 0x30 || code > 0x39) {
+        if (!isDigit(text.charCodeAt(i))) {
             return false;
         }
     }
@@ -421,6 +464,9 @@ export const scan = (
 
     const isNodeMode = children !== undefined;
     const isOrdered = isNodeMode && isOrderedChildren(children);
+    nodes = isOrdered && children.some(isFootnoteNode) ? children : undefined;
+    nodesOffset = startOffset;
+    nodeCursor = 0;
     let childIndex = 0;
     // current index of text
     let index = isNodeMode && children.length > 0 ? children[0].range[0] - startOffset : 0;
@@ -546,7 +592,7 @@ export const scan = (
             }
             if (isSentenceOpened) {
                 // Scan footnotes normally to keep pair contexts and LinkReference nodes.
-                if (!isWhiteSpaceOnly && text.charCodeAt(index) === CODE_OPEN_BRACKET) {
+                if (!isWhiteSpaceOnly) {
                     const end = footnoteEnd(index);
                     if (end > index) {
                         closeAfter = end;
