@@ -23,6 +23,77 @@ const structure = (nodes: Nodes) =>
             : [node.type, node.raw];
     });
 
+describe("numeric footnotes", () => {
+    it("keeps trailing markers in the preceding sentence, including their pair contexts", () => {
+        const nodes = split("A wiki[3] uses text.[4][5] It works,[6] too.");
+        assert.deepStrictEqual(raws(nodes), ["A wiki[3] uses text.[4][5]", " ", "It works,[6] too."]);
+        assert.deepStrictEqual(
+            sentencesOf(nodes)[0].contexts.map((context) => context.range),
+            [
+                [6, 8],
+                [20, 22],
+                [23, 25]
+            ]
+        );
+    });
+
+    it("keeps the Markdown reference node and its source position", () => {
+        const paragraph = parse("📝 文です。[4] 次です。\n\n[4]: #note").children[0] as TxtParagraphNode;
+        const nodes = splitAST(paragraph).children;
+        assert.deepStrictEqual(raws(nodes), ["📝 文です。[4]", " ", "次です。"]);
+        const first = sentencesOf(nodes)[0];
+        assert.strictEqual(first.children[2], paragraph.children[1]);
+        assert.strictEqual(first.children[2].type, "LinkReference");
+        assert.deepStrictEqual(first.range, [0, 10]);
+    });
+
+    it("does not take the leading ! of a Markdown image for punctuation before a footnote", () => {
+        for (const first of ["Hello?", "文。"]) {
+            const paragraph = parse(first + "![1] Next.\n\n[1]: #note").children[0] as TxtParagraphNode;
+            const nodes = splitAST(paragraph).children;
+            assert.deepStrictEqual(raws(nodes), [first, "![1] Next."]);
+            assert.strictEqual(sentencesOf(nodes)[1].children[0], paragraph.children[1]);
+        }
+    });
+
+    it("respects a list index after a footnote", () => {
+        assert.deepStrictEqual(raws(split("See this.[1] 1. First item")), ["See this.[1]", " ", "1. First item"]);
+    });
+
+    it("keeps footnote nodes in the preceding sentence", () => {
+        const cases: [string, string[]][] = [
+            ["A guide.[^1] It works.", ["A guide.[^1]", " ", "It works."]],
+            ["A guide.[^1][^1] It works.", ["A guide.[^1][^1]", " ", "It works."]],
+            ["A guide[^1]. It works.", ["A guide[^1].", " ", "It works."]],
+            ["文です。[^1]次です。", ["文です。[^1]", "次です。"]],
+            ["Inline.^[a note. here] Next.", ["Inline.^[a note. here]", " ", "Next."]],
+            ["In the U.S.A.[^1] My name.", ["In the U.S.A.[^1]", " ", "My name."]],
+            ["Smith et al.[^1] showed it.", ["Smith et al.[^1] showed it."]],
+            ["Read (this.[^1] too).", ["Read (this.[^1] too)."]]
+        ];
+        for (const [text, expected] of cases) {
+            const paragraph = parse(text + "\n\n[^1]: note").children[0] as TxtParagraphNode;
+            assert.deepStrictEqual(raws(splitAST(paragraph).children), expected);
+        }
+    });
+
+    it("supports the lowercase type name of a footnote reference", () => {
+        const paragraph = parse("First.\n\nA guide.[^1] It works.\n\n[^1]: note").children[1] as TxtParagraphNode;
+        const children = paragraph.children.map((node) =>
+            node.type === "Str" ? node : { ...node, type: "footnoteReference" }
+        );
+        const nodes = splitAST({ ...paragraph, children } as TxtParagraphNode).children;
+        assert.deepStrictEqual(raws(nodes), ["A guide.[^1]", " ", "It works."]);
+        assert.strictEqual(sentencesOf(nodes)[0].children[2], children[1]);
+    });
+
+    it("respects abbreviations, pairs and text following the marker", () => {
+        for (const text of ["Ask Dr.[2] Lane.", "Read (this.[1] too).", "See it.[1](file) now.", "See it.[2]nd."]) {
+            assert.deepStrictEqual(raws(split(text)), [text]);
+        }
+    });
+});
+
 // These expected values are the results of the previous parser implementation.
 describe("parser edge cases", () => {
     describe("large text", () => {
@@ -294,6 +365,22 @@ describe("parser edge cases", () => {
     });
     describe("children of the paragraph", () => {
         const paragraph = parse("First `code.` is here. Second one.").children[0] as TxtParagraphNode;
+        it("keeps a punctuation run together across adjacent text nodes", () => {
+            for (const suffix of [" Next.", "![1] Next.\n\n[1]: #note", "[1] Next.\n\n[1]: #note"]) {
+                const input = parse("Hello?!?" + suffix).children[0] as TxtParagraphNode;
+                const [str, ...rest] = input.children;
+                const fragment = (start: number, end: number) => ({
+                    ...str,
+                    raw: str.raw.slice(start, end),
+                    value: str.raw.slice(start, end),
+                    range: [start, end],
+                    loc: { start: { line: 1, column: start }, end: { line: 1, column: end } }
+                });
+                const children = [fragment(0, 6), fragment(6, 7), fragment(7, str.raw.length), ...rest];
+                const result = splitAST({ ...input, children } as TxtParagraphNode);
+                assert.deepStrictEqual(result, splitAST(input));
+            }
+        });
         it("should stop at a gap between children", () => {
             const [str, , rest] = paragraph.children;
             const nodes = splitAST({ ...paragraph, children: [str, rest] } as TxtParagraphNode).children;
