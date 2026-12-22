@@ -511,6 +511,12 @@ export const scan = (
                 }
             }
             if (node === undefined) {
+                // The parser can drop a part of the text between children.
+                // Example: the indent, or `>` of a block quote, at the start of a line
+                if (isOrdered && childIndex < children.length) {
+                    index = children[childIndex].range[0] - startOffset;
+                    continue;
+                }
                 break;
             }
             if (node.type !== "Str") {
@@ -535,7 +541,7 @@ export const scan = (
         // space without new line
         if ((flags & (WHITE_SPACE | NEW_LINE)) === WHITE_SPACE) {
             index++;
-            while (index < textLength && (table[text.charCodeAt(index)] & (WHITE_SPACE | NEW_LINE)) === WHITE_SPACE) {
+            while (index < limit && (table[text.charCodeAt(index)] & (WHITE_SPACE | NEW_LINE)) === WHITE_SPACE) {
                 index++;
             }
             emit(TOKEN_WHITE_SPACE, start, index);
@@ -553,7 +559,7 @@ export const scan = (
         // The order is observable if a new line is a separator.
         if ((flags & NEW_LINE) !== 0 && !(isNodeMode && isSeparator)) {
             index++;
-            while (index < textLength && (table[text.charCodeAt(index)] & NEW_LINE) !== 0) {
+            while (index < limit && (table[text.charCodeAt(index)] & NEW_LINE) !== 0) {
                 index++;
             }
             emit(TOKEN_WHITE_SPACE, start, index);

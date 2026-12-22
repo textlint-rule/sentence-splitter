@@ -93,6 +93,7 @@
     "@textlint/markdown-to-ast": "^15.8.0",
     "@types/mocha": "^10.0.6",
     "@types/node": "^20.10.0",
+    "fast-check": "^5.0.1",
     "lint-staged": "^15.1.0",
     "mocha": "^10.2.0",
     "prettier": "^3.1.0",
